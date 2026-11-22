@@ -15,14 +15,14 @@
 general:
   dynamics: double_integrator     # double_integrator | hill
   dims: 2                         # N = 2 or 3
-  T: 10                         # number of time steps
-  dt: 1                        # time-step length [s]
+  T: 40                           # number of time steps
+  dt: 15.0                        # time-step length [s] -> 600 s total
   omega: null                     # orbital rate [rad/s] (hill only)
-  mass: 5                      # [kg]
-  u_max: 1e-3                     # thrust limit per axis [N]
-  x_max: null                     # state limit per component
-  big_M: null
-  obstacle_margin: 0.0            # inflation to limit between-step corner cutting
+  mass: 5                         # [kg]
+  u_max: 1.0e-3                   # thrust limit per axis [N] (write 1.0e-3, not 1e-3: YAML reads that as text)
+  x_max: [20, 20, 0.1, 0.1]       # state limits [x, y, vx, vy]; peak speed here is about 0.02 m/s
+  big_M: 50                       # > largest position difference (positions within +-20 -> 40)
+  obstacle_margin: 0.1            # inflation to limit between-step corner cutting (0.1 removes it at T=40, dt=15)
   solver:
     time_limit: null              # [s]
     mip_gap: null
@@ -30,22 +30,37 @@ general:
 vehicles:                         # state = [positions..., velocities...]
   - name: v1
     start: [0,0,0,0] #[x,y,vx,vy]
-    end: [10,0,0,0] 
+    end: [10,0,0,0]
+  # Extra vehicles (multi_vehicle only)
+  - name: v2                      # convoy: follows 2 m behind v1, so v1's acceleration burn
+    start: [-2, 0, 0, 0]          # blows straight at v2 and v2's braking burn blows at v1
+    end:   [8, 0, 0, 0]           # -> this is the pair that makes the plume constraints matter
+  - name: v3                      # bottom to top at x = 5, through the gap between the obstacles
+    start: [5, -4, 0, 0]
+    end:   [5, 4, 0, 0]
 
 vehicle_avoidance:                # used only when multi_vehicle is true
-  safety_distance: []             # r_n per axis
+  safety_distance: [1, 1]         # r_n per axis: vehicles stay >= 1 m apart in x OR in y
 
-plume:                            # used only when plumes is true
-  length: null                    # P
-  half_width: null                # W
+plume:                            # constraints only when plumes is true (the animation always draws it)
+  length: 3.0                     # P: how far the exhaust reaches behind a thruster [m]
+  half_width: 0.5                 # W: half the plume width [m]   (big_M must stay > 40 + P)
 
 scenarios:                        # each obstacle: {lower: [...], upper: [...]}
   no_obstacle: []
   one_obstacle: 
   - {lower: [2,-1], upper: [4,1]} # '-' starts a list item and we write bottom left and top right corner
-  multi_obstacle: []
+  multi_obstacle:
+  - {lower: [2, -1], upper: [4, 1]}        # A: blocks the straight line (same box as one_obstacle)
+  - {lower: [5.5, -3], upper: [6.5, -0.5]} # B: below the line, blocks a wide detour under A
+  - {lower: [5.5, 0.5], upper: [6.5, 3]}   # C: above the line, B and C leave a 1 m gap around y = 0
+  u_trap:                                  # start inside a U-shaped cup that opens towards -x:
+  - {lower: [0.8, -1.5], upper: [1.2, 1.5]}    # front wall: blocks the way to the goal
+  - {lower: [-0.5, 1.1], upper: [1.2, 1.5]}    # top wall
+  - {lower: [-0.5, -1.5], upper: [1.2, -1.1]}  # bottom wall -> only way out is backwards (x < -0.5)
+  # (a bigger cup is infeasible: with 1 mN on 5 kg there is not enough time in 600 s)
 
 toggles:                          # defaults, overridable from the command line
-  scenario: no_obstacle           # no_obstacle | one_obstacle | multi_obstacle
-  multi_vehicle: false
-  plumes: false                   # ignored (with warning) if multi_vehicle is false
+  scenario: multi_obstacle        # no_obstacle | one_obstacle | multi_obstacle | u_trap
+  multi_vehicle: True
+  plumes: True                   # ignored (with warning) if multi_vehicle is false

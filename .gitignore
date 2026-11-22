@@ -7,3 +7,4 @@ results/
 .venv/
 .idea/workspace.xml
 .idea/inspectionProfiles/Project_Default.xml
+.vscode/settings.json
