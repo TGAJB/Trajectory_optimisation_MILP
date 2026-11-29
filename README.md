@@ -1,10 +1,1 @@
-# Trajectory_optimisation_MILP
-This project aims at adapting a MILP algorithm to map spacecraft trajectories for obstacle avoidance. Verification and Validation procedures are also undertaken.
-
-In order to accomplish this the first step will be to implement spacecraft collision avoidance.
-
-
-Verification:
-
-
-Validation: done by nonlinear algorithm
+markdown # Spacecraft Trajectory Optimisation with MILP  Reproduction and extension of A. Richards, *Trajectory Optimization Using Mixed-Integer Linear Programming* (S.M. thesis, MIT, 2002), which plans fuel-optimal spacecraft trajectories with obstacle avoidance using mixed-integer linear programming.  ## Status - [x] Reproduction of the original method (results match the paper) - [ ] Extension: [EXTENSION] - [ ] Validation against a nonlinear optimiser  ## Usage pip install -r requirements.txt python main.py        # 2D case (config.yaml) # 3D case: see config_3d.yaml  ## Structure - `src/` – MILP formulation and dynamics - `tests/` – verification tests
