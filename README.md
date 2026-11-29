@@ -5,7 +5,7 @@ Reproduction and extension of A. Richards, *Trajectory Optimization Using Mixed-
 ## Status
 
 - [x] Reproduction of the original method (results match the thesis)
-- [ ] Extension: [EXTENSION]
+- [ ] Extension: Moving obstacles and detection between timesteps
 - [ ] Validation against a nonlinear optimiser
 
 ## Usage
