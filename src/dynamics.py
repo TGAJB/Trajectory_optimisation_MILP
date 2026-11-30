@@ -25,6 +25,9 @@ def double_integrator(dims, mass):
     Input u = [thrust per axis...]            (length dims)
     This is Hill's equations (Richards eq. 2.4) with omega = 0.
     """
+    if mass <= 0:
+        raise ValueError(f"Nonpositive mass: {mass}")
+
     n_states = 2 * dims
     n_inputs = dims
     identity = np.eye(dims)
