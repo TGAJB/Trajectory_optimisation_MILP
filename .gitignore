@@ -6,5 +6,12 @@ results/
 *.sol
 .venv/
 .idea/workspace.xml
+.idea/misc.xml
+.idea/inspectionProfiles/profiles_settings.xml
+.idea/Trajectory_optimisation_MILP.iml
+.idea/vcs.xml
+
 .idea/inspectionProfiles/Project_Default.xml
 .vscode/settings.json
+
+
