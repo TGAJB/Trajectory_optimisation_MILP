@@ -11,6 +11,8 @@ TODO:
         the augmented matrix [[A, B], [0, 0]] * dt -> (Ad, Bd)
     [x] get_discrete_model(cfg): pick the model from config and return (Ad, Bd)
         (get_continuous_model(cfg) gives the (A, B) it starts from)
+    [x] chord_deviation(cfg): how far the true path can bend away from the straight
+        line between two steps (margin for inter-sample avoidance)
 """
 
 import numpy as np
@@ -99,4 +101,39 @@ def get_discrete_model(cfg):
     A, B = get_continuous_model(cfg)
     Ad, Bd = discretise_zoh(A, B, cfg["general"]["dt"])
     return Ad, Bd
+
+
+def chord_deviation(cfg, n_samples=201):
+    """
+    How far the true path between two time steps can bend away from the straight
+    line (chord) joining the two step positions. One number per axis [m].
+
+    Inside a step the thrust is constant, so the true position at time t is
+        p(t) = Phi(t) x_i + Gam(t) u_i                (position rows only)
+    and the chord at the same fraction s = t / dt of the step is
+        c(t) = (1 - s) x_i + s (Ad x_i + Bd u_i)
+    Their difference K(t) [x_i; u_i] is linear in the state and thrust, so its
+    largest possible size follows from the bounds |x| <= x_max and |u| <= u_max.
+
+    Double integrator: only the thrust matters, the answer is (u_max / m) dt^2 / 8.
+    """
+    general = cfg["general"]
+    dims = general["dims"]
+    dt = general["dt"]
+    n_states = 2 * dims
+
+    A, B = get_continuous_model(cfg)
+    Ad, Bd = discretise_zoh(A, B, dt)
+    bounds = np.concatenate([general["x_max"], [general["u_max"]] * dims])
+
+    worst = np.zeros(dims)
+    for t in np.linspace(0.0, dt, n_samples):
+        Phi, Gam = discretise_zoh(A, B, t)       # state and thrust effect after time t
+        s = t / dt
+        K_state = Phi - ((1 - s) * np.eye(n_states) + s * Ad)
+        K_thrust = Gam - s * Bd
+        K = np.hstack([K_state, K_thrust])[:dims]   # position rows only
+        worst = np.maximum(worst, np.abs(K) @ bounds)
+
+    return worst
 

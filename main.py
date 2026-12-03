@@ -87,6 +87,11 @@ def print_summary(cfg, result, config_path):
     print(f"Vehicles:          {len(cfg['vehicles'])}")
     print(f"Vehicle avoidance: {cfg['vehicle_avoidance']}")
     print(f"Plumes:            {cfg['plumes']}")
+    if cfg["general"].get("intersample", False):
+        margin_mm = ", ".join(f"{1000 * d:.1f}" for d in result["intersample_margin"])
+        print(f"Inter-sample:      on (path-bending margin d = [{margin_mm}] mm)")
+    else:
+        print("Inter-sample:      off (avoidance only at the time steps)")
     print("-" * 50)
     print(f"Status:            {result['status']}")
     print(f"Fuel (sum |u|):    {result['fuel']:.6g} N")
