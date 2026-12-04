@@ -31,13 +31,6 @@ vehicles:                         # state = [positions..., velocities...]
   - name: v1
     start: [0,0,0,0] #[x,y,vx,vy]
     end: [10,0,0,0]
-  # Extra vehicles (multi_vehicle only)
-  - name: v2                      # convoy: follows 2 m behind v1, so v1's acceleration burn
-    start: [-2, 0, 0, 0]          # blows straight at v2 and v2's braking burn blows at v1
-    end:   [8, 0, 0, 0]           # -> this is the pair that makes the plume constraints matter
-  - name: v3                      # bottom to top at x = 5, through the gap between the obstacles
-    start: [5, -4, 0, 0]
-    end:   [5, 4, 0, 0]
 
 vehicle_avoidance:                # used only when multi_vehicle is true
   safety_distance: [1, 1]         # r_n per axis: vehicles stay >= 1 m apart in x OR in y
@@ -61,6 +54,6 @@ scenarios:                        # each obstacle: {lower: [...], upper: [...]}
   # (a bigger cup is infeasible: with 1 mN on 5 kg there is not enough time in 600 s)
 
 toggles:                          # defaults, overridable from the command line
-  scenario: multi_obstacle        # no_obstacle | one_obstacle | multi_obstacle | u_trap
-  multi_vehicle: True
-  plumes: True                   # ignored (with warning) if multi_vehicle is false
+  scenario: no_obstacle        # no_obstacle | one_obstacle | multi_obstacle | u_trap
+  multi_vehicle: False
+  plumes: False                   # ignored (with warning) if multi_vehicle is false
