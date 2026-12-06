@@ -29,7 +29,7 @@ TODO:
 import argparse
 from pathlib import Path
 
-from src import config, dynamics, model, plotting
+from src import config, dynamics, model, plotting, validation
 
 # ---- 2-D / 3-D toggle -------------------------------------------------------
 USE_3D = False                                           # True -> run config_3d.yaml by default
@@ -40,6 +40,11 @@ CONFIG_3D = config.PATH.parent / "config_3d.yaml"
 # ---- Animation toggle -------------------------------------------------------
 ANIMATE = True                # True -> show the animation after the static plot (or pass --animate)
 GIF_PATH = None                 # e.g. "results/run.gif" -> also save it (or pass --gif PATH)
+
+
+# ---- Validation toggle -------------------------------------------------------
+PONTYAGRIN = True
+
 
 
 def parse_args():
@@ -114,6 +119,14 @@ def main():
 
     # 3. Build and solve the MILP
     result = model.build_and_solve(cfg, Ad, Bd)
+
+    if PONTYAGRIN:
+        ponty_audit = validation.run_pmp_audit(result, cfg, Ad, Bd)
+        #validation.plot_pmp_switching(ponty_audit, result, cfg)
+
+
+    print("RESULT STRUCTURE")
+    print(result["ponty_traj"])
 
     # 4. Summary
     print_summary(cfg, result, config_path)

@@ -51,7 +51,7 @@ plume:                            # constraints only when plumes is true (the an
 
 scenarios:                        # each obstacle: {lower: [...], upper: [...]}
   no_obstacle: []
-  one_obstacle: 
+  one_obstacle:
   - {lower: [2,-1], upper: [4,1]} # '-' starts a list item and we write bottom left and top right corner
   multi_obstacle:
   - {lower: [2, -1], upper: [4, 1]}        # A: blocks the straight line (same box as one_obstacle)
@@ -66,6 +66,6 @@ scenarios:                        # each obstacle: {lower: [...], upper: [...]}
   - {lower: [4.95, -3], upper: [5.05, 3]}  # single vehicle -> 10 cm wall, ~30 cm per step, so it jumps through
 
 toggles:                          # defaults, overridable from the command line
-  scenario: thin_wall      # no_obstacle | one_obstacle | multi_obstacle | u_trap | thin_wall
+  scenario: one_obstacle        # no_obstacle | one_obstacle | multi_obstacle | u_trap
   multi_vehicle: False
-  plumes: True                   # ignored (with warning) if multi_vehicle is false
+  plumes: False                   # ignored (with warning) if multi_vehicle is false
