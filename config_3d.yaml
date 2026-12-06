@@ -20,7 +20,10 @@ general:
   u_max: 1.0e-3                         # thrust limit per axis [N]
   x_max: [20, 20, 20, 0.1, 0.1, 0.1]    # state limits [x, y, z, vx, vy, vz]
   big_M: 50                             # > largest position difference (positions within +-20 -> 40)
-  obstacle_margin: 0.15                 # inflation to limit between-step corner cutting (0.1 let the gate slalom clip a wall)
+  intersample: true                     # true: the whole path between steps avoids obstacles, vehicles and plumes
+                                        # false: only AT the steps, corners can be cut in between
+  obstacle_margin: 0.0                  # extra safety inflation [m]; with intersample false, 0.15 was needed
+                                        # (0.1 let the gate slalom clip a wall)
   solver:
     time_limit: null                    # [s]
     mip_gap: null
@@ -60,8 +63,8 @@ scenarios:                              # each obstacle: {lower: [x, y, z], uppe
   # The windows are offset in different directions, so the vehicle has to weave
   # radially (x) and out-of-plane (z) while moving along the orbit, partly against its
   # natural inward dip. Each wall = 4 boxes around the window (left, right, below, above).
-  # Walls are 1 m thick on purpose: thinner walls let the vehicle jump through a wall
-  # between two time steps instead of using the window.
+  # Walls are 1 m thick: with intersample false, thinner walls let the vehicle jump
+  # through a wall between two time steps instead of using the window.
   multi_obstacle:
   # Gate 1 (y 1.5..2.5): window radially OUT and UP,     x 0..1,       z 0.5..1.5
   - {lower: [-5, 1.5, -4], upper: [0, 2.5, 4]}

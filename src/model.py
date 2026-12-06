@@ -29,6 +29,12 @@ TODO - plumes (Sec 2.3):
         (u_plus <= u_max c for forward thrusters, u_minus <= u_max c for reverse), 2N+1 binaries
     [x] add_plumes(...): every ordered pair p != q, steps 0..T-1, all 2N thrusters
 
+TODO - inter-sample avoidance (Richards & Turnbull 2015):
+    [x] general.intersample: the same side of the box must hold at step i AND step i+1,
+        so the straight line between them is outside too (binaries shared by both steps)
+    [x] grow every box by the path-bending margin d from dynamics.chord_deviation
+        (d for obstacles, 2d for vehicle pairs and plumes: both vehicles bend)
+
 TODO - solve:
     [x] build_and_solve(cfg, Ad, Bd): base LP -> obstacles -> (vehicles) -> (plumes)
     [x] Apply Gurobi params (TimeLimit, MIPGap)
@@ -40,6 +46,8 @@ TODO - solve:
 import numpy as np
 import gurobipy as gp
 from gurobipy import GRB
+
+from src import dynamics
 
 
 
@@ -109,12 +117,16 @@ def add_base_lp(model, cfg, Ad, Bd):
 
 # Avoidance constraints (Sec 2.3)
 
-def outside_box(model, point, lower, upper, M, name):
+def outside_box(model, points, lower, upper, M, name):
     """
-    Force `point` to lie outside the box [lower, upper] (Richards eq. 12), using big-M.
+    Force every point in `points` to lie outside the box [lower, upper] (Richards eq. 12),
+    using big-M, all on the SAME side of the box.
 
-    point  list of N Gurobi variables/expressions, one per axis
-           (a position for obstacles, the separation x_p - x_q for vehicle avoidance)
+    points list of points; each point is a list of N Gurobi variables/expressions, one per axis
+           (a position for obstacles, the separation x_p - x_q for vehicle avoidance).
+           One point: the constraint at a single time step (Richards 2002).
+           Two points (step i and step i+1): the whole straight line between them is
+           outside too, because both ends are on the same side (Richards & Turnbull 2015).
     lower  N numbers, the box corner with the smallest coordinates
     upper  N numbers, the box corner with the largest coordinates
 
@@ -124,30 +136,48 @@ def outside_box(model, point, lower, upper, M, name):
 
     Each condition gets a binary a. a = 0 enforces the condition; a = 1 switches it
     off by moving the bound M away. At most 2N-1 may be switched off, so at least
-    one condition is enforced.
+    one condition is enforced. The binaries are shared by all points.
 
     Returns the list of 2N binaries.
     """
-    N = len(point)
+    N = len(lower)
     a = model.addVars(2 * N, vtype=GRB.BINARY, name=name)
 
-    for n in range(N):
-        model.addConstr(point[n] >= upper[n] - M * a[n], name=f"{name}_above[{n}]")
-        model.addConstr(point[n] <= lower[n] + M * a[n + N], name=f"{name}_below[{n}]")
+    for j, point in enumerate(points):
+        for n in range(N):
+            model.addConstr(point[n] >= upper[n] - M * a[n], name=f"{name}_above[{j},{n}]")
+            model.addConstr(point[n] <= lower[n] + M * a[n + N], name=f"{name}_below[{j},{n}]")
 
     model.addConstr(a.sum() <= 2 * N - 1, name=f"{name}_one_side")
 
     return a
 
 
-def add_obstacles(model, cfg, x):
+def avoidance_steps(T, intersample, first_step):
     """
-    Keep every vehicle outside every obstacle at every time step (Richards Sec 2.3.1).
+    Which time steps get an avoidance constraint, and with which points.
 
-    Obstacles are grown by obstacle_margin on every side, to reduce corner cutting
-    between time steps (the constraints only hold AT the time steps).
-    Only steps 1..T-1 are constrained: step 0 and step T are fixed by the start and end
-    conditions, and config.py already checks those lie outside every obstacle.
+    Returns a list of (name index, list of step indices whose points share one set of binaries):
+        intersample off: (i, [i])       for i = first_step .. T-1   (only AT the steps)
+        intersample on:  (i, [i, i+1])  for i = 0 .. T-1            (every step-to-step line)
+    """
+    if intersample:
+        return [(i, [i, i + 1]) for i in range(T)]
+    return [(i, [i]) for i in range(first_step, T)]
+
+
+def add_obstacles(model, cfg, x, d):
+    """
+    Keep every vehicle outside every obstacle (Richards Sec 2.3.1).
+
+    intersample off: only AT steps 1..T-1 (step 0 and step T are fixed by the start and
+        end conditions, and config.py already checks those lie outside every obstacle).
+        The vehicle can still cut corners between steps; obstacle_margin reduces that.
+    intersample on: the straight line from step i to step i+1 stays outside, for every
+        step (Richards & Turnbull 2015). The true path bends away from that line by at
+        most d (dynamics.chord_deviation), so the box also grows by d.
+
+    d  per-axis path-bending margin [m] (zeros when intersample is off)
     """
     general = cfg["general"]
     V = len(cfg["vehicles"])
@@ -155,20 +185,21 @@ def add_obstacles(model, cfg, x):
     dims = general["dims"]
     M = general["big_M"]
     margin = general.get("obstacle_margin", 0.0)
+    intersample = general.get("intersample", False)
 
     for l, obstacle in enumerate(cfg["obstacles"]):
         # Inflated box
-        lower = [obstacle["lower"][n] - margin for n in range(dims)]
-        upper = [obstacle["upper"][n] + margin for n in range(dims)]
+        lower = [obstacle["lower"][n] - margin - d[n] for n in range(dims)]
+        upper = [obstacle["upper"][n] + margin + d[n] for n in range(dims)]
 
         for p in range(V):
-            for i in range(1, T):
-                # Position of vehicle p at step i = the first `dims` state components
-                position = [x[p, i, n] for n in range(dims)]
-                outside_box(model, position, lower, upper, M, name=f"obs[{p},{l},{i}]")
+            for i, steps in avoidance_steps(T, intersample, first_step=1):
+                # Position of vehicle p at each step = the first `dims` state components
+                positions = [[x[p, j, n] for n in range(dims)] for j in steps]
+                outside_box(model, positions, lower, upper, M, name=f"obs[{p},{l},{i}]")
 
 
-def add_vehicle_avoidance(model, cfg, x):
+def add_vehicle_avoidance(model, cfg, x, d):
     """
     Keep every pair of vehicles at least safety_distance apart (Richards eq. 15).
 
@@ -177,7 +208,8 @@ def add_vehicle_avoidance(model, cfg, x):
     axis the two vehicles are at least r_n apart.
 
     Each pair is constrained once (q > p): p-q and q-p would be the same constraint.
-    Only steps 1..T-1, as for obstacles; config.py checks the start and end positions.
+    Steps as for obstacles. With intersample on, both vehicles' paths can bend by d,
+    so the separation can bend by 2d: the box grows to +-(r + 2d).
     """
     general = cfg["general"]
     V = len(cfg["vehicles"])
@@ -185,17 +217,18 @@ def add_vehicle_avoidance(model, cfg, x):
     dims = general["dims"]
     M = general["big_M"]
     r = cfg["safety_distance"]
+    intersample = general.get("intersample", False)
 
     # Box of half-size r centred on zero separation
-    lower = [-r[n] for n in range(dims)]
-    upper = [r[n] for n in range(dims)]
+    lower = [-r[n] - 2 * d[n] for n in range(dims)]
+    upper = [r[n] + 2 * d[n] for n in range(dims)]
 
     for p in range(V):
         for q in range(p + 1, V):
-            for i in range(1, T):
-                # Position of p relative to q at step i (a Gurobi expression per axis)
-                separation = [x[p, i, n] - x[q, i, n] for n in range(dims)]
-                outside_box(model, separation, lower, upper, M, name=f"veh[{p},{q},{i}]")
+            for i, steps in avoidance_steps(T, intersample, first_step=1):
+                # Position of p relative to q at each step (a Gurobi expression per axis)
+                separations = [[x[p, j, n] - x[q, j, n] for n in range(dims)] for j in steps]
+                outside_box(model, separations, lower, upper, M, name=f"veh[{p},{q},{i}]")
 
 
 def plume_box(n, sign, length, half_width, dims):
@@ -223,25 +256,28 @@ def plume_box(n, sign, length, half_width, dims):
     return lower, upper
 
 
-def outside_plume(model, point, lower, upper, thrust, u_max, M, name):
+def outside_plume(model, points, lower, upper, thrust, u_max, M, name):
     """
     Same as outside_box, plus one extra way to satisfy it: the thruster is off
     (Richards eqs. 18-19).
 
-    point   position of the other vehicle relative to the firing one
+    points  positions of the other vehicle relative to the firing one (one point, or
+            step i and step i+1 sharing the same binaries, as in outside_box)
     thrust  the thruster's variable (u_plus or u_minus of one axis), >= 0
+            (constant over the whole step, so "off" covers the whole step)
 
     2N + 1 binaries: the 2N box sides, and c for "not firing":
         thrust <= u_max * c        c = 0 forces the thruster off
     At most 2N of the 2N+1 may be switched off, so the other vehicle is outside
     the plume OR the thruster does not fire.
     """
-    N = len(point)
+    N = len(lower)
     a = model.addVars(2 * N + 1, vtype=GRB.BINARY, name=name)
 
-    for n in range(N):
-        model.addConstr(point[n] >= upper[n] - M * a[n], name=f"{name}_above[{n}]")
-        model.addConstr(point[n] <= lower[n] + M * a[n + N], name=f"{name}_below[{n}]")
+    for j, point in enumerate(points):
+        for n in range(N):
+            model.addConstr(point[n] >= upper[n] - M * a[n], name=f"{name}_above[{j},{n}]")
+            model.addConstr(point[n] <= lower[n] + M * a[n + N], name=f"{name}_below[{j},{n}]")
 
     # Extra option: not firing. u_max is a big enough "M" here, the thrust never exceeds it
     model.addConstr(thrust <= u_max * a[2 * N], name=f"{name}_off")
@@ -251,14 +287,16 @@ def outside_plume(model, point, lower, upper, thrust, u_max, M, name):
     return a
 
 
-def add_plumes(model, cfg, x, u_plus, u_minus):
+def add_plumes(model, cfg, x, u_plus, u_minus, d):
     """
     No vehicle may fire a thruster whose plume would hit another vehicle (Richards Sec 2.3).
 
     Unlike vehicle avoidance, the pairs are ORDERED: p firing at q is not the same as
     q firing at p, so every p != q is constrained.
-    Thrust u[i] is applied from step i to i+1, so steps 0..T-1 are checked, using the
-    positions at step i (same between-step caveat as obstacles).
+    Thrust u[i] is applied from step i to i+1, so steps 0..T-1 are checked:
+        intersample off: using the positions at step i only (between-step caveat)
+        intersample on:  the straight line from step i to step i+1, with the plume box
+                         grown by 2d on every side (both vehicles' paths can bend by d)
     """
     general = cfg["general"]
     V = len(cfg["vehicles"])
@@ -268,15 +306,16 @@ def add_plumes(model, cfg, x, u_plus, u_minus):
     u_max = general["u_max"]
     length = cfg["plume"]["length"]
     half_width = cfg["plume"]["half_width"]
+    intersample = general.get("intersample", False)
 
     for p in range(V):                  # vehicle that fires
         for q in range(V):              # vehicle that must not be hit
             if q == p:
                 continue
 
-            for i in range(T):
-                # Position of q relative to p at step i
-                separation = [x[q, i, n] - x[p, i, n] for n in range(dims)]
+            for i, steps in avoidance_steps(T, intersample, first_step=0):
+                # Position of q relative to p at each step
+                separations = [[x[q, j, n] - x[p, j, n] for n in range(dims)] for j in steps]
 
                 for n in range(dims):
                     # Two thrusters per axis: +n (u_plus) and -n (u_minus)
@@ -285,7 +324,9 @@ def add_plumes(model, cfg, x, u_plus, u_minus):
 
                     for thrust, sign, label in thrusters:
                         lower, upper = plume_box(n, sign, length, half_width, dims)
-                        outside_plume(model, separation, lower, upper, thrust, u_max, M,
+                        lower = [lower[m] - 2 * d[m] for m in range(dims)]
+                        upper = [upper[m] + 2 * d[m] for m in range(dims)]
+                        outside_plume(model, separations, lower, upper, thrust, u_max, M,
                                       name=f"plume[{p},{q},{i},{n},{label}]")
 
 
@@ -312,6 +353,7 @@ def build_and_solve(cfg, Ad, Bd):
         runtime     solve time [s]
         mip_gap     relative gap between best solution and best bound (0 for a pure LP)
         n_binaries  number of binary variables in the model
+        intersample_margin  per-axis path-bending margin d [m] (zeros if intersample is off)
     """
     general = cfg["general"]
     solver = general.get("solver", {})
@@ -324,15 +366,22 @@ def build_and_solve(cfg, Ad, Bd):
     if solver.get("mip_gap") is not None:
         model.Params.MIPGap = solver["mip_gap"]
 
+    # Inter-sample avoidance: how far the true path can bend away from the straight
+    # line between two steps (zero margin when only the steps themselves are checked)
+    if general.get("intersample", False):
+        d = dynamics.chord_deviation(cfg)
+    else:
+        d = np.zeros(general["dims"])
+
     #base LP first, then the avoidance constraints that are switched on
     x, u_plus, u_minus = add_base_lp(model, cfg, Ad, Bd)
 
     if len(cfg["obstacles"]) > 0:
-        add_obstacles(model, cfg, x)
+        add_obstacles(model, cfg, x, d)
     if cfg["vehicle_avoidance"]:
-        add_vehicle_avoidance(model, cfg, x)
+        add_vehicle_avoidance(model, cfg, x, d)
     if cfg["plumes"]:
-        add_plumes(model, cfg, x, u_plus, u_minus)
+        add_plumes(model, cfg, x, u_plus, u_minus, d)
 
     # Gurobi only counts the variables after an update
     model.update()
@@ -387,5 +436,6 @@ def build_and_solve(cfg, Ad, Bd):
         "runtime": model.Runtime,
         "mip_gap": mip_gap,
         "n_binaries": model.NumBinVars,
+        "intersample_margin": d,
     }
 
