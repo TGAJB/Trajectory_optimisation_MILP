@@ -28,11 +28,24 @@ import matplotlib.pyplot as plt
 from matplotlib.animation import FuncAnimation
 from matplotlib.lines import Line2D
 from matplotlib.patches import Patch, Rectangle
-from mpl_toolkits.mplot3d.art3d import Poly3DCollection
+from mpl_toolkits.mplot3d.art3d import Line3DCollection, Poly3DCollection
 
 from src import dynamics
 from src.model import plume_box
+from matplotlib.collections import LineCollection
+from matplotlib.colors import LinearSegmentedColormap, Normalize
 
+# Smooth blue (exact optimal, 0) -> red (highest deficit) colormap matching plotting.py's palette
+PONTRY_CMAP = LinearSegmentedColormap.from_list("pontry_blue_red", ["#2a78d6", "#e34948"])
+
+
+def _pontry_data(result):
+    """Extract result['ponty_traj'] and build a shared [0, vmax] color normalization."""
+    if "ponty_traj" not in result:
+        raise KeyError("result['ponty_traj'] not found. Run validation.run_pmp_audit(result, cfg, Ad, Bd) first.")
+    ptraj = result["ponty_traj"]
+    vmax = max(float(np.max(ptraj[:, :-1, -1])), 1e-12)
+    return ptraj, Normalize(vmin=0.0, vmax=vmax)
 
 # One fixed colour per vehicle, in this order (vehicle 1 is always blue, etc.)
 VEHICLE_COLORS = ["#2a78d6", "#eb6834", "#1baf7a", "#eda100",
@@ -181,51 +194,76 @@ def _finish(fig, save_path, show):
 # 2-D
 # =============================================================================
 
-def plot_2d(result, cfg, save_path=None, show=True):
-    """Trajectories, obstacles (actual and inflated), start/end markers and thrust arrows."""
-    X = result["X"]
-    U = result["U"]
-    u_max = cfg["general"]["u_max"]
+# =============================================================================
+# 2-D
+# =============================================================================
 
+def plot_2d(result, cfg, save_path=None, show=True, show_pontry=True):
+    """Trajectories, obstacles (actual and inflated), start/end markers and thrust arrows."""
     fig, ax = plt.subplots(figsize=(8, 6))
 
     _draw_obstacles_2d(ax, cfg)
 
     # ---- Vehicles -----------------------------------------------------------
-    length_per_newton = _arrow_length_per_newton(result, cfg)
+    if show_pontry:
+        ptraj, norm = _pontry_data(result)
 
-    for p, vehicle in enumerate(cfg["vehicles"]):
-        color = VEHICLE_COLORS[p]
-        pos_x = X[p, :, 0]
-        pos_y = X[p, :, 1]
+        for p in range(len(cfg["vehicles"])):
+            pos = ptraj[p, :, :2]
+            seg_vals = ptraj[p, :-1, -1]
+            pt_vals = ptraj[p, :, -1]
 
-        # Trajectory: one dot per time step
-        ax.plot(pos_x, pos_y, "-o", color=color, linewidth=2, markersize=4,
-                label=_vehicle_name(vehicle, p))
+            segs = np.stack([pos[:-1], pos[1:]], axis=1)
+            lc = LineCollection(segs, cmap=PONTRY_CMAP, norm=norm, linewidth=2, zorder=3)
+            lc.set_array(seg_vals)
+            ax.add_collection(lc)
 
-        # Start (square) and end (diamond), with a white ring so they stand out
-        ax.plot(pos_x[0], pos_y[0], "s", color=color, markersize=10,
-                markeredgecolor="white", markeredgewidth=1.5,
-                label="Start" if p == 0 else None)
-        ax.plot(pos_x[-1], pos_y[-1], "D", color=color, markersize=9,
-                markeredgecolor="white", markeredgewidth=1.5,
-                label="End" if p == 0 else None)
+            ax.scatter(pos[:, 0], pos[:, 1], c=pt_vals, cmap=PONTRY_CMAP, norm=norm,
+                       s=22, zorder=4)
 
-        # Thrust arrows: the arrow tip sits on the dot of the step where the thrust
-        # starts acting, pointing in the thrust direction, length proportional to |u|
-        fired = _firing_steps(U[p], u_max)
-        if len(fired) > 0:
-            ax.quiver(pos_x[fired], pos_y[fired],
-                      U[p, fired, 0] * length_per_newton, U[p, fired, 1] * length_per_newton,
-                      angles="xy", scale_units="xy", scale=1, pivot="tip",
-                      color=THRUST_COLOR, alpha=THRUST_ALPHA, width=0.004,
-                      label="Thrust" if p == 0 else None)
+        sm = plt.cm.ScalarMappable(norm=norm, cmap=PONTRY_CMAP)
+        sm.set_array([])
+        fig.colorbar(sm, ax=ax, pad=0.02, shrink=0.9,
+                     label="PMP optimality deficit  (blue = optimal, red = worst)")
+        ax.autoscale_view()
+    else:
+        X = result["X"]
+        U = result["U"]
+        u_max = cfg["general"]["u_max"]
+        length_per_newton = _arrow_length_per_newton(result, cfg)
 
-            # Arrows don't widen the axes by themselves, so add their tails to the view
-            tail_x = pos_x[fired] - U[p, fired, 0] * length_per_newton
-            tail_y = pos_y[fired] - U[p, fired, 1] * length_per_newton
-            ax.update_datalim(np.column_stack([tail_x, tail_y]))
-            ax.autoscale_view()
+        for p, vehicle in enumerate(cfg["vehicles"]):
+            color = VEHICLE_COLORS[p]
+            pos_x = X[p, :, 0]
+            pos_y = X[p, :, 1]
+
+            # Trajectory: one dot per time step
+            ax.plot(pos_x, pos_y, "-o", color=color, linewidth=2, markersize=4,
+                    label=_vehicle_name(vehicle, p))
+
+            # Start (square) and end (diamond), with a white ring so they stand out
+            ax.plot(pos_x[0], pos_y[0], "s", color=color, markersize=10,
+                    markeredgecolor="white", markeredgewidth=1.5,
+                    label="Start" if p == 0 else None)
+            ax.plot(pos_x[-1], pos_y[-1], "D", color=color, markersize=9,
+                    markeredgecolor="white", markeredgewidth=1.5,
+                    label="End" if p == 0 else None)
+
+            # Thrust arrows: the arrow tip sits on the dot of the step where the thrust
+            # starts acting, pointing in the thrust direction, length proportional to |u|
+            fired = _firing_steps(U[p], u_max)
+            if len(fired) > 0:
+                ax.quiver(pos_x[fired], pos_y[fired],
+                          U[p, fired, 0] * length_per_newton, U[p, fired, 1] * length_per_newton,
+                          angles="xy", scale_units="xy", scale=1, pivot="tip",
+                          color=THRUST_COLOR, alpha=THRUST_ALPHA, width=0.004,
+                          label="Thrust" if p == 0 else None)
+
+                # Arrows don't widen the axes by themselves, so add their tails to the view
+                tail_x = pos_x[fired] - U[p, fired, 0] * length_per_newton
+                tail_y = pos_y[fired] - U[p, fired, 1] * length_per_newton
+                ax.update_datalim(np.column_stack([tail_x, tail_y]))
+                ax.autoscale_view()
 
     # ---- Axes ---------------------------------------------------------------
     labels = _axis_labels(cfg)
@@ -237,7 +275,8 @@ def plot_2d(result, cfg, save_path=None, show=True):
     ax.set_axisbelow(True)
     ax.spines["top"].set_visible(False)
     ax.spines["right"].set_visible(False)
-    ax.legend(frameon=False, loc="best")
+    if ax.get_legend_handles_labels()[0]:
+        ax.legend(frameon=False, loc="best")
 
     _finish(fig, save_path, show)
     return fig, ax
@@ -247,43 +286,63 @@ def plot_2d(result, cfg, save_path=None, show=True):
 # 3-D
 # =============================================================================
 
-def plot_3d(result, cfg, save_path=None, show=True):
+def plot_3d(result, cfg, save_path=None, show=True, show_pontry=False):
     """Same as plot_2d, in 3-D. Obstacles are drawn as see-through boxes."""
-    X = result["X"]
-    U = result["U"]
-    u_max = cfg["general"]["u_max"]
-
     fig = plt.figure(figsize=(9, 7))
     ax = fig.add_subplot(projection="3d")
 
     _draw_obstacles_3d(ax, cfg)
 
     # ---- Vehicles -----------------------------------------------------------
-    length_per_newton = _arrow_length_per_newton(result, cfg)
+    if show_pontry:
+        ptraj, norm = _pontry_data(result)
 
-    for p, vehicle in enumerate(cfg["vehicles"]):
-        color = VEHICLE_COLORS[p]
-        pos = X[p, :, :3]
+        for p in range(len(cfg["vehicles"])):
+            pos = ptraj[p, :, :3]
+            seg_vals = ptraj[p, :-1, -1]
+            pt_vals = ptraj[p, :, -1]
 
-        ax.plot(pos[:, 0], pos[:, 1], pos[:, 2], "-o", color=color,
-                linewidth=2, markersize=3, label=_vehicle_name(vehicle, p))
-        ax.scatter(*pos[0], marker="s", s=70, color=color, edgecolors="white",
-                   label="Start" if p == 0 else None)
-        ax.scatter(*pos[-1], marker="D", s=60, color=color, edgecolors="white",
-                   label="End" if p == 0 else None)
+            segs = np.stack([pos[:-1], pos[1:]], axis=1)
+            lc = Line3DCollection(segs, cmap=PONTRY_CMAP, norm=norm, linewidth=2)
+            lc.set_array(seg_vals)
+            ax.add_collection3d(lc)
 
-        fired = _firing_steps(U[p], u_max)
-        if len(fired) > 0:
-            arrows = U[p, fired, :] * length_per_newton
-            ax.quiver(pos[fired, 0], pos[fired, 1], pos[fired, 2],
-                      arrows[:, 0], arrows[:, 1], arrows[:, 2],
-                      pivot="tip", color=THRUST_COLOR, alpha=THRUST_ALPHA,
-                      linewidth=1.2, arrow_length_ratio=0.3,
-                      label="Thrust" if p == 0 else None)
+            ax.scatter(pos[:, 0], pos[:, 1], pos[:, 2], c=pt_vals, cmap=PONTRY_CMAP,
+                       norm=norm, s=16, depthshade=False)
 
-            # Arrows don't widen the axes by themselves, so add their tails to the view
-            tails = pos[fired] - arrows
-            ax.auto_scale_xyz(tails[:, 0], tails[:, 1], tails[:, 2], had_data=True)
+        sm = plt.cm.ScalarMappable(norm=norm, cmap=PONTRY_CMAP)
+        sm.set_array([])
+        fig.colorbar(sm, ax=ax, pad=0.1, shrink=0.8,
+                     label="PMP optimality deficit  (blue = optimal, red = worst)")
+    else:
+        X = result["X"]
+        U = result["U"]
+        u_max = cfg["general"]["u_max"]
+        length_per_newton = _arrow_length_per_newton(result, cfg)
+
+        for p, vehicle in enumerate(cfg["vehicles"]):
+            color = VEHICLE_COLORS[p]
+            pos = X[p, :, :3]
+
+            ax.plot(pos[:, 0], pos[:, 1], pos[:, 2], "-o", color=color,
+                    linewidth=2, markersize=3, label=_vehicle_name(vehicle, p))
+            ax.scatter(*pos[0], marker="s", s=70, color=color, edgecolors="white",
+                       label="Start" if p == 0 else None)
+            ax.scatter(*pos[-1], marker="D", s=60, color=color, edgecolors="white",
+                       label="End" if p == 0 else None)
+
+            fired = _firing_steps(U[p], u_max)
+            if len(fired) > 0:
+                arrows = U[p, fired, :] * length_per_newton
+                ax.quiver(pos[fired, 0], pos[fired, 1], pos[fired, 2],
+                          arrows[:, 0], arrows[:, 1], arrows[:, 2],
+                          pivot="tip", color=THRUST_COLOR, alpha=THRUST_ALPHA,
+                          linewidth=1.2, arrow_length_ratio=0.3,
+                          label="Thrust" if p == 0 else None)
+
+                # Arrows don't widen the axes by themselves, so add their tails to the view
+                tails = pos[fired] - arrows
+                ax.auto_scale_xyz(tails[:, 0], tails[:, 1], tails[:, 2], had_data=True)
 
     # ---- Axes ---------------------------------------------------------------
     labels = _axis_labels(cfg)
@@ -293,11 +352,11 @@ def plot_3d(result, cfg, save_path=None, show=True):
     ax.set_title(_title(result, cfg))
     _equal_cube_axes(ax)
     ax.view_init(elev=20, azim=-20)      # side-on to the in-track (y) motion; drag to rotate
-    ax.legend(frameon=False, loc="upper left")
+    if ax.get_legend_handles_labels()[0]:
+        ax.legend(frameon=False, loc="upper left")
 
     _finish(fig, save_path, show)
     return fig, ax
-
 
 # =============================================================================
 # Animation: what happens at every moment, including between time steps
