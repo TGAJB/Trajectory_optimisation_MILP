@@ -61,6 +61,6 @@ scenarios:                        # each obstacle: {lower: [...], upper: [...]}
   # (a bigger cup is infeasible: with 1 mN on 5 kg there is not enough time in 600 s)
 
 toggles:                          # defaults, overridable from the command line
-  scenario: multi_obstacle        # no_obstacle | one_obstacle | multi_obstacle | u_trap
+  scenario: no_obstacle        # no_obstacle | one_obstacle | multi_obstacle | u_trap
   multi_vehicle: True
-  plumes: True                   # ignored (with warning) if multi_vehicle is false
+  plumes: False                   # ignored (with warning) if multi_vehicle is false

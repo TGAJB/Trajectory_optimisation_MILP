@@ -117,10 +117,11 @@ def main():
 
     if PONTYAGRIN:
         ponty_audit = validation.run_pmp_audit(result, cfg, Ad, Bd)
-        validation.plot_pmp_switching(ponty_audit, result, cfg)
-        print("Applying Pontyagrin's Maximum Principle")
-        print(ponty_audit)
+        #validation.plot_pmp_switching(ponty_audit, result, cfg)
 
+
+    print("RESULT STRUCTURE")
+    print(result["ponty_traj"])
 
     # 4. Summary
     print_summary(cfg, result, config_path)
