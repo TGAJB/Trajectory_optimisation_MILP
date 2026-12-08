@@ -198,7 +198,7 @@ def _finish(fig, save_path, show):
 # 2-D
 # =============================================================================
 
-def plot_2d(result, cfg, save_path=None, show=True, show_pontry=True):
+def plot_2d(result, cfg, save_path=None, show=True, show_pontry=False):
     """Trajectories, obstacles (actual and inflated), start/end markers and thrust arrows."""
     fig, ax = plt.subplots(figsize=(8, 6))
 
