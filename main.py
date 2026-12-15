@@ -38,7 +38,7 @@ CONFIG_2D = config.PATH                                   # config.yaml in the r
 CONFIG_3D = config.PATH.parent / "config_3d.yaml"
 
 # ---- Animation toggle -------------------------------------------------------
-ANIMATE = True                # True -> show the animation after the static plot (or pass --animate)
+ANIMATE = False                # True -> show the animation after the static plot (or pass --animate)
 GIF_PATH = None                 # e.g. "results/run.gif" -> also save it (or pass --gif PATH)
 
 
@@ -134,7 +134,7 @@ def main():
     # 5. Plot
     if not args.no_plot:
         if cfg["general"]["dims"] == 2:
-            plotting.plot_2d(result, cfg)
+            plotting.plot_2d(result, cfg, show_pontry = True)
         else:
             plotting.plot_3d(result, cfg)
 

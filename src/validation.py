@@ -7,7 +7,7 @@ from scipy.linalg import expm
 from src import dynamics
 from src.model import plume_box
 
-_trapezoid = getattr(np, "trapezoid", np.trapz)
+_trapezoid = getattr(np, "trapezoid", np.trapezoid)
 
 def _best_box_face(pos: np.ndarray, lower: np.ndarray, upper: np.ndarray):
     """
@@ -36,7 +36,7 @@ from scipy.linalg import expm
 from src import dynamics
 from src.model import plume_box
 
-_trapezoid = getattr(np, "trapezoid", np.trapz)
+_trapezoid = getattr(np, "trapezoid", np.trapezoid)
 
 
 def _best_box_face(pos: np.ndarray, lower: np.ndarray, upper: np.ndarray):
